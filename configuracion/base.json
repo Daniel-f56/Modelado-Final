@@ -1,0 +1,38 @@
+{
+  "_aviso": "Valores marcados como SUPUESTO son provisionales y deben reemplazarse con el aforo y las mediciones de campo. Ver Datos_Parametros/parametros.csv para fuente y estado de cada valor.",
+  "geometria": {
+    "longitud_m": 303.0,
+    "carriles": 2,
+    "x_semaforo_m": 290.0
+  },
+  "semaforo": {
+    "verde_s": 60.0,
+    "amarillo_s": 3.0,
+    "rojo_s": 45.0,
+    "desfase_s": 0.0
+  },
+  "demanda": {
+    "flujo_veh_h": 2400.0,
+    "factor_flujo": 1.0,
+    "composicion": {"auto": 0.41, "moto": 0.52, "buseta": 0.07}
+  },
+  "categorias": {
+    "auto":   {"longitud_m": 4.5, "a_m_s2": 1.7, "b_m_s2": 3.4, "v_deseada_m_s": 8.33},
+    "moto":   {"longitud_m": 2.0, "a_m_s2": 2.5, "b_m_s2": 4.0, "v_deseada_m_s": 8.33},
+    "buseta": {"longitud_m": 8.0, "a_m_s2": 1.0, "b_m_s2": 3.0, "v_deseada_m_s": 8.33}
+  },
+  "gipps": {
+    "tau_s": 0.6667,
+    "margen_m": 1.5
+  },
+  "cola": {
+    "umbral_velocidad_m_s": 1.389,
+    "umbral_separacion_m": 10.0
+  },
+  "simulacion": {
+    "duracion_s": 3900.0,
+    "calentamiento_s": 300.0,
+    "semilla": 42,
+    "intervalo_reporte_s": 900.0
+  }
+}

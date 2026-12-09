@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulador Red Vial Ocaña — Parque San Agustín – Parque Central</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>Corredor San Agustín – Parque Central (Ocaña)</h1>
+        <p class="subtitle">Microsimulación de red basada en Gipps (1981) · Nodos A–G y semáforos opuestos</p>
+      </div>
+    </div>
+
+    <div class="sim-clock">
+      <div class="clock-item">
+        <span class="label">Tiempo</span>
+        <span id="lbl-tiempo" class="value">0.0 / 3900 s</span>
+      </div>
+      <span id="badge-fase" class="badge badge-warmup">Calentamiento</span>
+    </div>
+
+    <div class="transport">
+      <button id="btn-play" class="btn btn-primary" title="Iniciar o pausar">▶ Iniciar</button>
+      <button id="btn-step" class="btn" title="Avanzar un paso Δt = 0.6667 s">+1 Paso</button>
+      <button id="btn-warmup" class="btn" title="Saltar calentamiento hasta 300 s">⏭ Saltar cal.</button>
+      <button id="btn-reset" class="btn btn-danger" title="Reiniciar simulación">↺ Reiniciar</button>
+      <label class="speed-select">
+        Vel.
+        <select id="sel-velocidad">
+          <option value="1">1x</option>
+          <option value="2" selected>2x</option>
+          <option value="5">5x</option>
+          <option value="10">10x</option>
+          <option value="20">20x</option>
+        </select>
+      </label>
+      <button id="btn-export" class="btn btn-success" title="Guardar CSV y JSON en Pruebas_Evidencias/corrida_red">⬇ Exportar</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="canvas-panel">
+      <div class="canvas-toolbar">
+        <div class="tool-group">
+          <label for="sel-ruta">Ruta resaltada:</label>
+          <select id="sel-ruta">
+            <option value="ninguna">Ninguna</option>
+            <option value="circuito">A → C → E → F → G → D → B (Circuito completo)</option>
+            <option value="calle11">A → C → E → F (Calle 11)</option>
+            <option value="calle10a">F → G → D → B (Calle 10a)</option>
+            <option value="cra13">A → B (Carrera 13)</option>
+            <option value="bucle">C → E → F → G → D → C (Bucle Cra 14)</option>
+          </select>
+        </div>
+        <div class="tool-group">
+          <label><input type="checkbox" id="chk-etiquetas" checked /> Etiquetas de tramos</label>
+          <label><input type="checkbox" id="chk-vels" checked /> Velocidad en tramos</label>
+          <button id="btn-fit" class="btn btn-sm">Centrar mapa</button>
+        </div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="red-canvas"></canvas>
+        <div id="tooltip" class="tooltip hidden"></div>
+      </div>
+
+      <footer class="legend-bar">
+        <span class="leg-item"><span class="leg-line leg-road"></span> tramo de sentido único</span>
+        <span class="leg-item"><span class="leg-line leg-highlight"></span> ruta resaltada</span>
+        <span class="leg-item"><span class="leg-circle leg-node"></span> nodo</span>
+        <span class="leg-item"><span class="leg-circle leg-sem"></span> semáforo</span>
+        <span class="leg-sep">|</span>
+        <span class="leg-item"><span class="leg-veh veh-auto"></span> Auto (4.5 m)</span>
+        <span class="leg-item"><span class="leg-veh veh-moto"></span> Moto (2.0 m)</span>
+        <span class="leg-item"><span class="leg-veh veh-buseta"></span> Buseta (8.0 m)</span>
+      </footer>
+    </section>
+
+    <aside class="sidebar">
+      <div class="card">
+        <h2>Indicadores en vivo</h2>
+        <div class="kpi-grid">
+          <div class="kpi"><span class="k-lbl">Flujo efectivo</span><span id="kpi-flujo" class="k-val">4000 veh/h</span></div>
+          <div class="kpi"><span class="k-lbl">En red / Espera</span><span id="kpi-activos" class="k-val">0 / 0</span></div>
+          <div class="kpi"><span class="k-lbl">Generados / Salidos</span><span id="kpi-balance" class="k-val">0 / 0</span></div>
+          <div class="kpi"><span class="k-lbl">Medidos (post-cal.)</span><span id="kpi-medidos" class="k-val">0</span></div>
+          <div class="kpi"><span class="k-lbl">Tiempo recorrido x̄</span><span id="kpi-tt" class="k-val">—</span></div>
+          <div class="kpi"><span class="k-lbl">Velocidad promedio</span><span id="kpi-vel" class="k-val">—</span></div>
+          <div class="kpi"><span class="k-lbl">Cola en B (A→B)</span><span id="kpi-qab" class="k-val">0.0 m</span></div>
+          <div class="kpi"><span class="k-lbl">Cola en B (D→B)</span><span id="kpi-qdb" class="k-val">0.0 m</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Estado de semáforos (fases opuestas)</h2>
+        <div class="sem-grid">
+          <div class="sem-box">
+            <div class="sem-title">Nodo A (Entradas)</div>
+            <div class="sem-row"><span>A-Norte</span><span id="sem-A_norte" class="pill">—</span></div>
+            <div class="sem-row"><span>A-Oeste</span><span id="sem-A_oeste" class="pill">—</span></div>
+          </div>
+          <div class="sem-box">
+            <div class="sem-title">Nodo B (Salidas)</div>
+            <div class="sem-row"><span>D→B (Sur)</span><span id="sem-D-B" class="pill">—</span></div>
+            <div class="sem-row"><span>A→B (Oeste)</span><span id="sem-A-B" class="pill">—</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Evolución de colas [m] y velocidad [km/h]</h2>
+        <canvas id="chart-colas" height="145"></canvas>
+      </div>
+
+      <div class="card">
+        <h2>Parámetros del experimento</h2>
+        <div class="ctrl-row">
+          <label>Flujo base [veh/h]: <strong id="val-flujo">4000</strong></label>
+          <input type="range" id="inp-flujo" min="200" max="6000" step="50" value="4000" />
+        </div>
+        <div class="ctrl-row">
+          <label>Factor de flujo: <strong id="val-factor">1.0x</strong></label>
+          <input type="range" id="inp-factor" min="0.2" max="2.5" step="0.1" value="1.0" />
+        </div>
+        <div class="ctrl-row">
+          <label>Composición vehicular [%]: <span id="lbl-comp-norm" class="subtitle">(auto 41 · moto 52 · buseta 7)</span></label>
+          <div class="inline-inputs">
+            <input type="number" id="inp-pct-auto" min="0" max="100" step="1" value="41" title="% Auto" />
+            <input type="number" id="inp-pct-moto" min="0" max="100" step="1" value="52" title="% Moto" />
+            <input type="number" id="inp-pct-buseta" min="0" max="100" step="1" value="7" title="% Buseta" />
+          </div>
+        </div>
+        <div class="ctrl-2col">
+          <div>
+            <label>Sem. A Verde 1/2 [s]</label>
+            <div class="inline-inputs">
+              <input type="number" id="inp-av1" min="10" max="120" value="50" />
+              <input type="number" id="inp-av2" min="10" max="120" value="50" />
+            </div>
+          </div>
+          <div>
+            <label>Sem. B Verde 1/2 [s]</label>
+            <div class="inline-inputs">
+              <input type="number" id="inp-bv1" min="10" max="120" value="50" />
+              <input type="number" id="inp-bv2" min="10" max="120" value="50" />
+            </div>
+          </div>
+        </div>
+        <div class="ctrl-2col" style="margin-top: 8px;">
+          <div>
+            <label>Semilla aleatoria</label>
+            <input type="number" id="inp-semilla" min="1" max="99999" value="42" />
+          </div>
+          <div class="ctrl-actions">
+            <button id="btn-aplicar-vivo" class="btn btn-primary btn-sm">Aplicar en vivo</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Balance por nodo (Entradas / Salidas)</h2>
+        <table class="mini-table">
+          <thead>
+            <tr><th>Nodo</th><th>Peso E</th><th>Entraron</th><th>Salieron</th></tr>
+          </thead>
+          <tbody id="tbody-nodos"></tbody>
+        </table>
+      </div>
+
+      <div id="export-msg" class="export-msg hidden"></div>
+    </aside>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
