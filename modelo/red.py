@@ -1,8 +1,10 @@
 """Microsimulación de la red vial completa del corredor Parque San Agustín - Parque Central.
 
 Extiende el modelo microscópico de Gipps (1981) desde un único segmento 1D hacia
-un grafo dirigido de nodos (A-G) y tramos de sentido único, incorporando:
-  - Entradas ponderadas en A, C, E, F y G con llegadas de Poisson.
+un grafo dirigido de nodos (A-H) y tramos de sentido único, incorporando:
+  - Entradas ponderadas en A, C, E, G y H con llegadas de Poisson.
+  - Nodo H: bifurcación sur de Cl 10a. Recibe desde F (14 m) y desde el sur, y
+    solo entrega hacia G (65 m). F ya no es entrada; solo entrega y permite salir.
   - Dos semáforos en fases opuestas en el nodo A (accesos externos norte y oeste)
     y dos semáforos en fases opuestas en el nodo B (tramos internos A-B y D-B).
   - Probabilidades de giro en A, D y F, con transferencia segura entre tramos.
@@ -15,6 +17,9 @@ from dataclasses import dataclass, field
 import numpy as np
 
 VERDE, AMARILLO, ROJO = "verde", "amarillo", "rojo"
+
+# Nodo de la red al que pertenece cada clave de entrada externa
+_NODO_DE_ENTRADA = {"A_norte": "A", "A_oeste": "A"}
 
 
 @dataclass
@@ -33,6 +38,11 @@ class VehiculoRed:
     t_salida: float = math.nan
     frenando: bool = False
     tramos_recorridos: list = field(default_factory=list)
+    # Paradas de buseta para subir/bajar pasajeros
+    parada_x: float = None          # posición de la parada en el tramo actual (None = sin parada)
+    parada_duracion: float = 0.0    # duración de la parada [s]
+    parada_restante: float = 0.0    # tiempo restante de parada [s]
+    en_parada: bool = False         # True mientras la buseta está detenida
 
 
 @dataclass
@@ -137,7 +147,8 @@ class SimulacionRed:
 
     def __init__(self, cfg, semilla=None):
         self.cfg = cfg
-        self.rng = np.random.default_rng(cfg["simulacion"]["semilla"] if semilla is None else semilla)
+        self.semilla = int(cfg["simulacion"]["semilla"] if semilla is None else semilla)
+        self.rng = np.random.default_rng(self.semilla)
 
         self.tau = float(cfg["gipps"]["tau_s"])
         self.dt = self.tau
@@ -205,7 +216,7 @@ class SimulacionRed:
         suma_pesos = sum(pesos.values())
         self.lambdas_entrada = {}
         if suma_pesos <= 0 or flujo_total <= 0:
-            for clave in ("A_norte", "A_oeste", "C", "E", "F", "G"):
+            for clave in ("A_norte", "A_oeste", "C", "E", "G", "H"):
                 self.lambdas_entrada[clave] = 0.0
             return
 
@@ -217,32 +228,39 @@ class SimulacionRed:
         s_a = max(w_an + w_ao, 1e-9)
         self.lambdas_entrada["A_norte"] = (flujo_total * (peso_a / suma_pesos) * (w_an / s_a)) / 3600.0
         self.lambdas_entrada["A_oeste"] = (flujo_total * (peso_a / suma_pesos) * (w_ao / s_a)) / 3600.0
-        for nid in ("C", "E", "F", "G"):
+        for nid in ("C", "E", "G", "H"):
             self.lambdas_entrada[nid] = (flujo_total * (pesos.get(nid, 0.0) / suma_pesos)) / 3600.0
 
         self._configurar_composicion_por_entrada()
 
     def _configurar_composicion_por_entrada(self):
-        """Concentra la cuota global de busetas exclusivamente en A_oeste (Opción 1)."""
+        """Reparte la cuota global de busetas, en mitades, entre A_oeste y H."""
         comp = self.cfg["demanda"]["composicion"]
         total_lam = sum(self.lambdas_entrada.values())
         p_bus_global = float(comp.get("buseta", 0.0))
         sum_otros = sum(float(comp[c]) for c in self.nombres_cat if c != "buseta")
+        # Reparto de la cuota global de busetas: A 45 %, H 45 %, G 10 %.
+        cuotas_bus = {"A_oeste": 0.45, "H": 0.45, "G": 0.10}
 
-        share_ao = (self.lambdas_entrada.get("A_oeste", 0.0) / total_lam) if total_lam > 0 else 0.0
-        p_bus_ao = min(1.0, p_bus_global / share_ao) if (share_ao > 0 and p_bus_global > 0) else 0.0
-        if sum_otros <= 0 and p_bus_global > 0:
-            p_bus_ao = 1.0
+        p_bus_por_clave = {}
+        for clave, frac in cuotas_bus.items():
+            share = (self.lambdas_entrada.get(clave, 0.0) / total_lam) if total_lam > 0 else 0.0
+            cuota = p_bus_global * frac
+            p = min(1.0, cuota / share) if (share > 0 and cuota > 0) else 0.0
+            if sum_otros <= 0 and cuota > 0:
+                p = 1.0
+            p_bus_por_clave[clave] = p
 
         self.prob_cat_por_entrada = {}
         for clave in self.lambdas_entrada:
-            if clave == "A_oeste":
+            if clave in p_bus_por_clave:
+                p_bus = p_bus_por_clave[clave]
                 probs = []
                 for c in self.nombres_cat:
                     if c == "buseta":
-                        probs.append(p_bus_ao)
+                        probs.append(p_bus)
                     elif sum_otros > 0:
-                        probs.append((1.0 - p_bus_ao) * (float(comp[c]) / sum_otros))
+                        probs.append((1.0 - p_bus) * (float(comp[c]) / sum_otros))
                     else:
                         probs.append(0.0)
             else:
@@ -297,13 +315,21 @@ class SimulacionRed:
 
     def _siguiente_desde_tramo(self, tramo_id, cat=None):
         if cat == "buseta":
-            # Las busetas solo toman A->B->Salida o A->C->E->F->Salida
-            if tramo_id == "A_oeste":
+            # Buseta: entra por A (A->B o A->C->E->F), por H (H->G->D->B)
+            # o por G (G->D->B). Sale por la calle este si llega a B desde A;
+            # si llega a B desde D, sale por la calle norte.
+            if tramo_id in ("A_norte", "A_oeste"):
                 return self._elegir_giro("A")
             if tramo_id == "A-C":
                 return "C-E"
             if tramo_id == "C-E":
                 return "E-F"
+            if tramo_id in ("H_sur", "F-H"):
+                return "H-G"
+            if tramo_id == "H-G":
+                return "G-D"
+            if tramo_id == "G-D":
+                return "D-B"
             return "SALIDA"
 
         if tramo_id in ("A_norte", "A_oeste"):
@@ -316,13 +342,18 @@ class SimulacionRed:
             return "E-F"
         if tramo_id == "E-F":
             return self._elegir_giro("F_desde_E")
-        if tramo_id == "F-G":
+        if tramo_id in ("F-H", "H_sur"):
+            return "H-G"
+        if tramo_id == "H-G":
             return "G-D"
         if tramo_id == "G-D":
             return self._elegir_giro("D")
         return "SALIDA"
 
-    def _elegir_salida_visual(self, nodo_salida, tramo_origen):
+    def _elegir_salida_visual(self, nodo_salida, tramo_origen, cat=None):
+        if nodo_salida == "B" and cat == "buseta":
+            # Buseta desde A sale por B_este; buseta desde H (via D) sale por B_norte.
+            return "B_norte" if tramo_origen == "D-B" else "B_este"
         if nodo_salida == "B":
             if tramo_origen == "D-B":
                 return "B_norte" if self.rng.random() < 0.75 else "B_este"
@@ -380,7 +411,7 @@ class SimulacionRed:
             if lam <= 0:
                 continue
             n = int(self.rng.poisson(lam * dt_paso))
-            nodo_origen = "A" if clave.startswith("A_") else clave
+            nodo_origen = _NODO_DE_ENTRADA.get(clave, clave)
             probs_cat = self.prob_cat_por_entrada.get(clave, self.prob_cat)
             for _ in range(n):
                 cat = self.nombres_cat[int(self.rng.choice(len(self.nombres_cat), p=probs_cat))]
@@ -395,8 +426,8 @@ class SimulacionRed:
             "A_oeste": "A_oeste",
             "C": "C-E",
             "E": "E-F",
-            "F": "F-G",
             "G": "G-D",
+            "H": "H_sur",
         }
         for clave, cola in self.esperas.items():
             tramo = self.tramos[mapa_tramo_inicial[clave]]
@@ -415,6 +446,13 @@ class SimulacionRed:
                     carril=carril, x=0.0, v=v_in, t_generado=t_gen, t_entrada_red=t_ent_red,
                     siguiente=sig, tramos_recorridos=tramos_rec,
                 )
+                if cat == "buseta":
+                    # Programar (o no) una parada de pasajeros en este tramo.
+                    if self.rng.random() < 0.40:
+                        v_obj.parada_x = float(self.rng.uniform(0.25 * tramo.L, 0.75 * tramo.L))
+                        v_obj.parada_duracion = float(self.rng.uniform(6.0, 14.0))
+                    else:
+                        v_obj.parada_x = None
                 tramo.activos.append(v_obj)
 
     # ------------------------------------------------------------------ dinámica
@@ -435,6 +473,49 @@ class SimulacionRed:
         return (tramo_actual.L - veh.x) + gap_dest, v_ult
 
     def _paso_dinamica(self, dt_paso):
+        # 0. Cambio de carril de motos que quedan detrás de una buseta parada:
+        # la moto intenta rodear la buseta por el carril adyacente si hay espacio.
+        for tramo in self.tramos.values():
+            motos = [v for v in tramo.activos if v.cat == "moto"]
+            for moto in motos:
+                por_carril = tramo.lideres_por_carril()
+                lista = por_carril[moto.carril] if moto.carril < len(por_carril) else []
+                idx = next((i for i, v in enumerate(lista) if v.id == moto.id), None)
+                if idx is None:
+                    continue
+                # ¿Hay una buseta parada a menos de 30 m delante en el mismo carril?
+                bus_parada_adelante = False
+                for i in range(idx):
+                    v = lista[i]
+                    if v.x - moto.x > 30.0:
+                        break
+                    if v.cat == "buseta" and v.en_parada:
+                        bus_parada_adelante = True
+                        break
+                if not bus_parada_adelante:
+                    continue
+                # Intentar carril adyacente con espacio suficiente.
+                for dc in (-1, 1):
+                    nc = moto.carril + dc
+                    if nc < 0 or nc >= tramo.n_carriles:
+                        continue
+                    target = por_carril[nc]
+                    ahead = [v for v in target if v.x > moto.x]
+                    behind = [v for v in target if v.x < moto.x]
+                    if ahead:
+                        a = min(ahead, key=lambda v: v.x)
+                        gap_ahead = a.x - self.cats[a.cat]["longitud_m"] - moto.x
+                    else:
+                        gap_ahead = float("inf")
+                    if behind:
+                        b = max(behind, key=lambda v: v.x)
+                        gap_behind = moto.x - self.cats[moto.cat]["longitud_m"] - b.x
+                    else:
+                        gap_behind = float("inf")
+                    if gap_ahead >= self.margen + 3.0 and gap_behind >= self.margen + 3.0:
+                        moto.carril = nc
+                        break
+
         nuevas_v = {}
         # 1. Calcular velocidades en todos los tramos usando el estado previo
         for tid, tramo in self.tramos.items():
@@ -465,14 +546,47 @@ class SimulacionRed:
         for tid, tramo in self.tramos.items():
             sobrevivientes = []
             for veh in tramo.activos:
+                # Buseta detenida en parada: no avanza, cuenta regresiva.
+                if veh.en_parada:
+                    veh.parada_restante -= dt_paso
+                    veh.v = 0.0
+                    veh.frenando = True
+                    if veh.parada_restante <= 0.0:
+                        veh.en_parada = False
+                        veh.parada_restante = 0.0
+                        veh.v = 0.0
+                    sobrevivientes.append(veh)
+                    continue
+
                 v_new = nuevas_v[veh.id]
                 veh.frenando = v_new < veh.v - 0.15
                 x_old = veh.x
+                # ¿La buseta debe detenerse en su parada programada este paso?
+                parada_este_paso = False
+                if (veh.cat == "buseta" and veh.parada_x is not None and not veh.en_parada
+                        and x_old < veh.parada_x):
+                    x_est = x_old + 0.5 * (veh.v + v_new) * dt_paso
+                    if x_est >= veh.parada_x:
+                        parada_este_paso = True
+                if parada_este_paso:
+                    veh.x = float(veh.parada_x)
+                    veh.v = 0.0
+                    veh.en_parada = True
+                    veh.parada_restante = float(veh.parada_duracion)
+                    veh.frenando = True
+                    veh.parada_x = None  # ya usada
+                    sobrevivientes.append(veh)
+                    continue
+
                 x_new = x_old + 0.5 * (veh.v + v_new) * dt_paso
                 if x_new >= tramo.L:
                     frac = (tramo.L - x_old) / max(x_new - x_old, 1e-12)
                     t_cruce = self.t + frac * dt_paso
+                    # Se queda al final del tramo hasta resolver el cruce, para que el
+                    # vehículo de atrás lo siga viendo como líder y no acelere de más.
+                    veh.x, veh.v = tramo.L, v_new
                     pendientes_cruce.append((t_cruce, veh, tramo, v_new))
+                    sobrevivientes.append(veh)
                 else:
                     veh.x, veh.v = x_new, v_new
                     sobrevivientes.append(veh)
@@ -486,13 +600,14 @@ class SimulacionRed:
                 veh.distancia_interna_m += tramo.L
 
             if veh.siguiente == "SALIDA":
+                tramo.activos.remove(veh)
                 veh.t_salida = t_cruce
                 veh.x = tramo.L
                 veh.v = v_new
                 self.res.vehiculos.append(veh)
                 self.res.salidos += 1
                 self.res.salidos_por_nodo[tramo.destino] += 1
-                salida_id = self._elegir_salida_visual(tramo.destino, tramo.id)
+                salida_id = self._elegir_salida_visual(tramo.destino, tramo.id, veh.cat)
                 self.salientes_visuales.append({
                     "id": veh.id,
                     "cat": veh.cat,
@@ -512,9 +627,9 @@ class SimulacionRed:
                 veh.frenando = True
                 if not tramo.es_externo:
                     veh.distancia_interna_m -= tramo.L
-                tramo.activos.append(veh)
                 continue
 
+            tramo.activos.remove(veh)
             carril_dest, v_in = ing
             rem_dt = max(0.0, (self.t + dt_paso) - t_cruce)
             x_dest = min(v_in * rem_dt, max(0.0, dest.L - 0.5))
@@ -532,7 +647,30 @@ class SimulacionRed:
             veh.v = v_in
             veh.siguiente = self._siguiente_desde_tramo(dest.id, veh.cat)
             veh.tramos_recorridos.append(dest.id)
+            # Programar (o no) una parada de pasajeros en el nuevo tramo si es buseta.
+            if veh.cat == "buseta":
+                if self.rng.random() < 0.40:
+                    veh.parada_x = float(self.rng.uniform(0.25 * dest.L, 0.75 * dest.L))
+                    veh.parada_duracion = float(self.rng.uniform(6.0, 14.0))
+                else:
+                    veh.parada_x = None
+                veh.en_parada = False
+                veh.parada_restante = 0.0
             dest.activos.append(veh)
+
+        # 3. Restricción dura de seguridad: nadie queda por debajo del margen de Gipps.
+        # Necesaria cuando un vehículo se detiene de golpe al final de un tramo lleno:
+        # el de atrás ya venía acelerando y no alcanza a frenar en un solo paso.
+        for tramo in self.tramos.values():
+            for lista in tramo.lideres_por_carril():
+                for i in range(1, len(lista)):
+                    lider, seg = lista[i - 1], lista[i]
+                    if seg.en_parada:
+                        continue
+                    if lider.x - self.cats[lider.cat]["longitud_m"] - seg.x < self.margen:
+                        seg.x = max(0.0, lider.x - self.cats[lider.cat]["longitud_m"] - self.margen)
+                        seg.v = min(seg.v, lider.v)
+                        seg.frenando = True
 
         # Avanzar salidas visuales (solo estética, fuera del conteo de conservación)
         nuevos_vis = []
@@ -654,6 +792,7 @@ class SimulacionRed:
                     "L": round(tr.L, 2),
                     "v_kmh": round(v.v * 3.6, 1),
                     "frenando": v.frenando,
+                    "parado": v.en_parada,
                     "origen": v.origen_entrada,
                     "sig": v.siguiente,
                 })
@@ -758,6 +897,9 @@ def resumir_red(sim, res):
         "generados_por_nodo": res.generados_por_nodo,
         "salidos_por_nodo": res.salidos_por_nodo,
         "flujo_total_veh_h": cfg["demanda"]["flujo_total_veh_h"] * cfg["demanda"]["factor_flujo"],
+        "factor_flujo": cfg["demanda"]["factor_flujo"],
+        "composicion": dict(cfg["demanda"]["composicion"]),
+        "semilla": sim.semilla,
         "min_separacion_m": res.min_separacion_m if res.min_separacion_m != math.inf else None,
         "calentamiento_s": t0,
         "duracion_total_s": sim.duracion,

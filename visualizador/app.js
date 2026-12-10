@@ -1,10 +1,10 @@
 const RUTAS_RESALTADAS = {
   ninguna: new Set(),
-  circuito: new Set(["A-C", "C-E", "E-F", "F-G", "G-D", "D-B"]),
+  circuito: new Set(["A-C", "C-E", "E-F", "F-H", "H-G", "G-D", "D-B"]),
   calle11: new Set(["A-C", "C-E", "E-F"]),
-  calle10a: new Set(["F-G", "G-D", "D-B"]),
+  calle10a: new Set(["F-H", "H-G", "G-D", "D-B"]),
   cra13: new Set(["A-B"]),
-  bucle: new Set(["C-E", "E-F", "F-G", "G-D", "D-C"]),
+  bucle: new Set(["C-E", "E-F", "F-H", "H-G", "G-D", "D-C"]),
 };
 
 const COLOR_CAT = {
@@ -47,6 +47,9 @@ const state = {
   busyStep: false,
   polylines: {},
   vehScreen: [],
+  resultadosVisibles: false,
+  cargandoResultados: false,
+  corridas: [],
 };
 
 const canvas = document.getElementById("red-canvas");
@@ -532,6 +535,298 @@ function updateUI(snap) {
   }
 
   renderChart();
+
+  if (snap.t_s >= snap.duracion_s - 1e-6 && !state.resultadosVisibles) {
+    mostrarResultados();
+  }
+}
+
+// ------------------------------------------------------------------ resultados finales
+const CLAVE_CORRIDAS = "ocana_corridas_v1";
+const MAX_CORRIDAS = 12;
+
+function fmtNum(v, dec = 1, suf = "") {
+  if (v === null || v === undefined) return "—";
+  return `${Number(v).toFixed(dec)}${suf}`;
+}
+
+// Gráfica de barras horizontales en SVG, sin librerías externas.
+function barrasSVG(items, { series = ["Valor"], colores = ["#2563eb"], dec = 1, unidad = "" } = {}) {
+  if (!items.length) return `<p class="subtitle">Sin datos.</p>`;
+  const W = 320;
+  const lblW = 78;
+  const valW = 46;
+  const areaW = W - lblW - valW;
+  const filaH = 10 + series.length * 12;
+  const H = items.length * filaH + 8;
+  let max = 0;
+  for (const it of items) for (const v of it.valores) max = Math.max(max, Number.isFinite(v) ? v : 0);
+  if (max <= 0) max = 1;
+
+  let y = 5;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img">`;
+  for (const it of items) {
+    svg += `<text x="0" y="${y + 8}" class="ch-lbl">${it.label}</text>`;
+    it.valores.forEach((v, i) => {
+      const by = y + i * 12 + 1;
+      const w = Math.max(1, (Math.max(0, Number(v) || 0) / max) * areaW);
+      const col = it.color || colores[i % colores.length];
+      svg += `<rect x="${lblW}" y="${by}" width="${w}" height="9" rx="2" fill="${col}"></rect>`;
+      svg += `<text x="${lblW + w + 4}" y="${by + 8}" class="ch-val">${Number(v || 0).toFixed(dec)}${unidad}</text>`;
+    });
+    y += filaH;
+  }
+  svg += "</svg>";
+  if (series.length < 2) return svg;
+  const leyenda = series
+    .map((s, i) => `<span><i style="background:${colores[i % colores.length]}"></i>${s}</span>`)
+    .join("");
+  return svg + `<div class="ch-leyenda">${leyenda}</div>`;
+}
+
+// ---------------------------------------------------------- corridas guardadas
+function cargarCorridas() {
+  try {
+    const lista = JSON.parse(localStorage.getItem(CLAVE_CORRIDAS) || "[]");
+    return Array.isArray(lista) ? lista : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistirCorridas() {
+  try {
+    localStorage.setItem(CLAVE_CORRIDAS, JSON.stringify(state.corridas.slice(-MAX_CORRIDAS)));
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}
+
+function guardarCorrida(r) {
+  const id = [r.semilla, r.generados, r.salidos, r.tiempo_recorrido_medio_s, r.velocidad_promedio_kmh].join("-");
+  const previa = state.corridas.find((c) => c.id === id);
+  if (previa) {
+    previa.datos = r;
+    previa.comp = r.composicion || previa.comp;
+    persistirCorridas();
+    return;
+  }
+  state.corridas.push({
+    id,
+    semilla: r.semilla,
+    flujo: Math.round(r.flujo_total_veh_h),
+    generados: r.generados,
+    salidos: r.salidos,
+    tt: r.tiempo_recorrido_medio_s,
+    vel: r.velocidad_promedio_kmh,
+    cola: r.cola_max_red_m,
+    comp: r.composicion || null,
+    datos: r,
+  });
+  state.corridas = state.corridas.slice(-MAX_CORRIDAS);
+  persistirCorridas();
+}
+
+function renderComparacion() {
+  const runs = state.corridas;
+  const nota = document.getElementById("cmp-note");
+  const ids = ["res-chart-cmp-tt", "res-chart-cmp-vel", "res-chart-cmp-bal"];
+  if (!runs.length) {
+    nota.textContent = "Aún no hay corridas guardadas. Cada corrida terminada se guarda sola.";
+    document.getElementById("res-compare-tabla").innerHTML = "";
+    ids.forEach((id) => {
+      document.getElementById(id).innerHTML = `<p class="subtitle">Sin corridas.</p>`;
+    });
+    return;
+  }
+  nota.textContent = `${runs.length} corrida(s) guardada(s) en este navegador. Las gráficas muestran las últimas 8.`;
+
+  let prevTT = null;
+  document.getElementById("res-compare-tabla").innerHTML = runs
+    .map((c) => {
+      const dt = c.tt !== null && prevTT !== null ? c.tt - prevTT : null;
+      if (c.tt !== null) prevTT = c.tt;
+      const col = dt === null ? "" : dt > 0 ? "color:#b91c1c" : "color:#15803d";
+      const txt = dt === null ? "—" : `${dt > 0 ? "+" : ""}${dt.toFixed(1)}`;
+      return `<tr><td>#${c.semilla}</td><td>${c.flujo}</td><td>${c.generados}</td><td>${c.salidos}</td>` +
+        `<td>${fmtNum(c.tt, 1)}</td><td>${fmtNum(c.vel, 1)}</td><td>${fmtNum(c.cola, 1)}</td>` +
+        `<td style="${col}">${txt}</td></tr>`;
+    })
+    .join("");
+
+  const ult = runs.slice(-8);
+  document.getElementById("res-chart-cmp-tt").innerHTML = barrasSVG(
+    ult.map((c) => ({ label: `#${c.semilla}`, valores: [c.tt ?? 0] })),
+    { series: ["TT x̄ [s]"], colores: ["#2563eb"], dec: 1 }
+  );
+  document.getElementById("res-chart-cmp-vel").innerHTML = barrasSVG(
+    ult.map((c) => ({ label: `#${c.semilla}`, valores: [c.vel ?? 0] })),
+    { series: ["Vel. [km/h]"], colores: ["#dc2626"], dec: 1 }
+  );
+  document.getElementById("res-chart-cmp-bal").innerHTML = barrasSVG(
+    ult.map((c) => ({ label: `#${c.semilla}`, valores: [c.generados, c.salidos] })),
+    { series: ["Generados", "Salidos"], colores: ["#94a3b8", "#16a34a"], dec: 0 }
+  );
+}
+
+// ------------------------------------------------------------------ exportar comparación
+function csvCampo(v) {
+  if (v === null || v === undefined) return "";
+  const s = String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function numCSV(v, dec = 2) {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return "";
+  return Number(v).toFixed(dec);
+}
+
+function construirCSVComparacion() {
+  const cabecera = [
+    "corrida", "semilla", "flujo_veh_h", "auto_pct", "moto_pct", "buseta_pct",
+    "generados", "salidos", "en_red_final", "medidos", "tt_medio_s", "vel_media_kmh",
+    "cola_max_red_m", "min_separacion_m",
+    "tt_auto_s", "tt_moto_s", "tt_buseta_s", "vel_auto_kmh", "vel_moto_kmh", "vel_buseta_kmh",
+  ];
+  const filas = [cabecera];
+  state.corridas.forEach((c, i) => {
+    const d = c.datos || {};
+    const comp = d.composicion || c.comp || {};
+    const cat = d.por_categoria || {};
+    filas.push([
+      i + 1,
+      c.semilla,
+      c.flujo,
+      numCSV(100 * (comp.auto ?? 0), 0),
+      numCSV(100 * (comp.moto ?? 0), 0),
+      numCSV(100 * (comp.buseta ?? 0), 0),
+      c.generados,
+      c.salidos,
+      d.en_red_al_final ?? "",
+      d.n_vehiculos_medidos ?? "",
+      numCSV(c.tt, 2),
+      numCSV(c.vel, 2),
+      numCSV(c.cola, 1),
+      numCSV(d.min_separacion_m, 2),
+      numCSV(cat.auto ? cat.auto.tiempo_recorrido_medio_s : null, 2),
+      numCSV(cat.moto ? cat.moto.tiempo_recorrido_medio_s : null, 2),
+      numCSV(cat.buseta ? cat.buseta.tiempo_recorrido_medio_s : null, 2),
+      numCSV(cat.auto ? cat.auto.velocidad_promedio_kmh : null, 2),
+      numCSV(cat.moto ? cat.moto.velocidad_promedio_kmh : null, 2),
+      numCSV(cat.buseta ? cat.buseta.velocidad_promedio_kmh : null, 2),
+    ]);
+  });
+  return filas.map((f) => f.map(csvCampo).join(",")).join("\r\n");
+}
+
+function exportarComparacionCSV() {
+  const nota = document.getElementById("cmp-note");
+  if (!state.corridas.length) {
+    nota.textContent = "No hay corridas guardadas para exportar.";
+    return;
+  }
+  const ahora = new Date();
+  const marca = ahora.toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const blob = new Blob(["\ufeff" + construirCSVComparacion()], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `comparacion_corridas_${marca}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  const antes = nota.textContent;
+  nota.textContent = `Descargado: comparacion_corridas_${marca}.csv (${state.corridas.length} corridas).`;
+  setTimeout(() => { nota.textContent = antes; }, 6000);
+}
+
+function renderResultados(r) {
+  document.getElementById("res-t").textContent =
+    `(semilla ${r.semilla ?? "—"} · t = ${fmtNum(r.t_final_s, 0)} s · ${Math.round(r.flujo_total_veh_h)} veh/h)`;
+
+  const kpis = [
+    ["Generados", r.generados],
+    ["Salieron", r.salidos],
+    ["En red al final", r.en_red_al_final],
+    ["En espera", r.en_espera_de_entrada_al_final],
+    ["Medidos (post-cal.)", r.n_vehiculos_medidos],
+    ["Tiempo recorrido x̄", fmtNum(r.tiempo_recorrido_medio_s, 1, " s")],
+    ["Velocidad promedio", fmtNum(r.velocidad_promedio_kmh, 1, " km/h")],
+    ["Separación mín.", fmtNum(r.min_separacion_m, 2, " m")],
+  ];
+  document.getElementById("res-kpis").innerHTML = kpis
+    .map(([k, v]) => `<div class="kpi"><span class="k-lbl">${k}</span><span class="k-val">${v}</span></div>`)
+    .join("");
+
+  const porCat = r.por_categoria || {};
+  document.getElementById("res-cat").innerHTML = Object.entries(porCat)
+    .map(([c, d]) => `<tr><td>${c}</td><td>${d.n}</td><td>${fmtNum(d.tiempo_recorrido_medio_s, 1)}</td><td>${fmtNum(d.velocidad_promedio_kmh, 1)}</td></tr>`)
+    .join("");
+
+  const colas = r.colas_por_acceso || {};
+  document.getElementById("res-colas").innerHTML = Object.entries(colas)
+    .map(([a, d]) => `<tr><td>${a}</td><td>${d.n_ciclos}</td><td>${fmtNum(d.cola_max_m, 1)}</td><td>${fmtNum(d.cola_mediana_m, 1)}</td></tr>`)
+    .join("");
+
+  const ent = r.generados_por_nodo || {};
+  const sal = r.salidos_por_nodo || {};
+  const nodos = Object.keys(ent).length ? Object.keys(ent) : Object.keys(sal);
+  document.getElementById("res-nodos").innerHTML = nodos
+    .map((n) => `<tr><td>${n}</td><td>${ent[n] ?? 0}</td><td>${sal[n] ?? 0}</td></tr>`)
+    .join("");
+
+  // Gráficas de la corrida
+  const cats = Object.entries(porCat);
+  const totalCat = cats.reduce((a, [, d]) => a + d.n, 0) || 1;
+  document.getElementById("res-chart-cat").innerHTML = barrasSVG(
+    cats.map(([c, d]) => ({ label: `${c} ${Math.round((100 * d.n) / totalCat)}%`, valores: [d.n] })),
+    { series: ["Vehículos"], colores: ["#0f766e"], dec: 0 }
+  );
+  document.getElementById("res-chart-tt").innerHTML = barrasSVG(
+    cats.map(([c, d]) => ({ label: c, valores: [d.tiempo_recorrido_medio_s ?? 0] })),
+    { series: ["TT x̄ [s]"], colores: ["#2563eb"], dec: 1 }
+  );
+  document.getElementById("res-chart-vel").innerHTML = barrasSVG(
+    cats.map(([c, d]) => ({ label: c, valores: [d.velocidad_promedio_kmh ?? 0] })),
+    { series: ["Vel. [km/h]"], colores: ["#dc2626"], dec: 1 }
+  );
+  document.getElementById("res-chart-colas").innerHTML = barrasSVG(
+    Object.entries(colas).map(([a, d]) => ({ label: a, valores: [d.cola_max_m, d.cola_mediana_m] })),
+    { series: ["Máx.", "Mediana"], colores: ["#b91c1c", "#f59e0b"], dec: 1 }
+  );
+  document.getElementById("res-chart-nodos").innerHTML = barrasSVG(
+    nodos.map((n) => ({ label: n, valores: [ent[n] ?? 0, sal[n] ?? 0] })),
+    { series: ["Entraron", "Salieron"], colores: ["#64748b", "#16a34a"], dec: 0 }
+  );
+
+  document.getElementById("card-resultados").classList.remove("hidden");
+
+  // Guardar la corrida para la comparación
+  guardarCorrida(r);
+  renderComparacion();
+}
+
+// ------------------------------------------------------------------ pantalla completa
+function alternarPantallaCompleta() {
+  const card = document.getElementById("card-resultados");
+  const activo = card.classList.toggle("pantalla-completa");
+  document.body.classList.toggle("sin-scroll", activo);
+  document.getElementById("btn-pantalla").textContent = activo ? "✕ Salir" : "⛶ Pantalla completa";
+  if (activo) card.scrollTop = 0;
+}
+
+async function mostrarResultados() {
+  if (state.cargandoResultados) return;
+  state.cargandoResultados = true;
+  state.resultadosVisibles = true;
+  try {
+    const data = await api("/api/results", "POST", {});
+    updateUI(data.snapshot);
+    renderResultados(data.resultados);
+  } finally {
+    state.cargandoResultados = false;
+  }
 }
 
 // ------------------------------------------------------------------ comunicación API
@@ -562,6 +857,8 @@ async function init() {
     state.polylines[sid] = buildPolyline(sal.puntos);
   }
   fitCamera();
+  state.corridas = cargarCorridas();
+  renderComparacion();
   updateUI(data.snapshot);
   requestAnimationFrame(renderScene);
 }
@@ -612,7 +909,78 @@ document.getElementById("btn-reset").addEventListener("click", async () => {
   const payload = gatherControls();
   const snap = await api("/api/reset", "POST", payload);
   state.prevSnap = null;
+  state.resultadosVisibles = false;
+  document.getElementById("card-resultados").classList.add("hidden");
   updateUI(snap);
+});
+
+document.getElementById("btn-run-all").addEventListener("click", async () => {
+  const btn = document.getElementById("btn-run-all");
+  const original = btn.textContent;
+  state.playing = false;
+  document.getElementById("btn-play").textContent = "▶ Iniciar";
+  btn.disabled = true;
+  btn.textContent = "⏳ Calculando…";
+  try {
+    const data = await api("/api/run_all", "POST", {});
+    state.resultadosVisibles = true;
+    updateUI(data.snapshot);
+    renderResultados(data.resultados);
+    document.getElementById("card-resultados").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (err) {
+    const msg = document.getElementById("export-msg");
+    msg.textContent = `No se pudo correr la simulación: ${err}`;
+    msg.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
+  }
+});
+
+document.getElementById("btn-pantalla").addEventListener("click", alternarPantallaCompleta);
+
+document.getElementById("btn-export-cmp").addEventListener("click", exportarComparacionCSV);
+
+document.getElementById("btn-limpiar-corridas").addEventListener("click", () => {
+  if (!state.corridas.length) return;
+  if (!confirm("¿Borrar las corridas guardadas para comparar?")) return;
+  state.corridas = [];
+  persistirCorridas();
+  renderComparacion();
+});
+
+document.getElementById("btn-nueva-corrida").addEventListener("click", async () => {
+  const btn = document.getElementById("btn-nueva-corrida");
+  const inp = document.getElementById("inp-semilla");
+  inp.value = ((Number(inp.value) || 0) % 99999) + 1;
+  const original = btn.textContent;
+  state.playing = false;
+  document.getElementById("btn-play").textContent = "▶ Iniciar";
+  btn.disabled = true;
+  btn.textContent = "⏳ Calculando…";
+  try {
+    const snap = await api("/api/reset", "POST", gatherControls());
+    state.prevSnap = null;
+    state.resultadosVisibles = false;
+    document.getElementById("card-resultados").classList.add("hidden");
+    updateUI(snap);
+    const data = await api("/api/run_all", "POST", {});
+    state.resultadosVisibles = true;
+    updateUI(data.snapshot);
+    renderResultados(data.resultados);
+  } catch (err) {
+    const msg = document.getElementById("export-msg");
+    msg.textContent = `No se pudo correr la simulación: ${err}`;
+    msg.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  const card = document.getElementById("card-resultados");
+  if (e.key === "Escape" && card.classList.contains("pantalla-completa")) alternarPantallaCompleta();
 });
 
 document.getElementById("btn-aplicar-vivo").addEventListener("click", async () => {

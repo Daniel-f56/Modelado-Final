@@ -12,7 +12,7 @@
       <div class="brand-dot"></div>
       <div>
         <h1>Corredor San Agustín – Parque Central (Ocaña)</h1>
-        <p class="subtitle">Microsimulación de red basada en Gipps (1981) · Nodos A–G y semáforos opuestos</p>
+        <p class="subtitle">Microsimulación de red basada en Gipps (1981) · Nodos A–H y semáforos opuestos</p>
       </div>
     </div>
 
@@ -28,6 +28,7 @@
       <button id="btn-play" class="btn btn-primary" title="Iniciar o pausar">▶ Iniciar</button>
       <button id="btn-step" class="btn" title="Avanzar un paso Δt = 0.6667 s">+1 Paso</button>
       <button id="btn-warmup" class="btn" title="Saltar calentamiento hasta 300 s">⏭ Saltar cal.</button>
+      <button id="btn-run-all" class="btn" title="Correr toda la simulación y ver los resultados">⏩ Simular todo</button>
       <button id="btn-reset" class="btn btn-danger" title="Reiniciar simulación">↺ Reiniciar</button>
       <label class="speed-select">
         Vel.
@@ -50,11 +51,11 @@
           <label for="sel-ruta">Ruta resaltada:</label>
           <select id="sel-ruta">
             <option value="ninguna">Ninguna</option>
-            <option value="circuito">A → C → E → F → G → D → B (Circuito completo)</option>
+            <option value="circuito">A → C → E → F → H → G → D → B (Circuito completo)</option>
             <option value="calle11">A → C → E → F (Calle 11)</option>
-            <option value="calle10a">F → G → D → B (Calle 10a)</option>
+            <option value="calle10a">F → H → G → D → B (Calle 10a)</option>
             <option value="cra13">A → B (Carrera 13)</option>
-            <option value="bucle">C → E → F → G → D → C (Bucle Cra 14)</option>
+            <option value="bucle">C → E → F → H → G → D → C (Bucle Cra 14)</option>
           </select>
         </div>
         <div class="tool-group">
@@ -170,6 +171,96 @@
           </thead>
           <tbody id="tbody-nodos"></tbody>
         </table>
+      </div>
+
+      <div id="card-resultados" class="card hidden">
+        <div class="res-head">
+          <h2>Resultados de la simulación <span id="res-t" class="subtitle"></span></h2>
+          <button id="btn-pantalla" class="btn btn-sm" title="Ver los resultados a pantalla completa">⛶ Pantalla completa</button>
+        </div>
+
+        <div id="res-body" class="res-body">
+          <div id="res-kpis" class="kpi-grid"></div>
+
+          <div class="res-grid">
+            <div class="res-block">
+              <h3 class="res-h3">Vehículos por categoría</h3>
+              <div id="res-chart-cat" class="chart"></div>
+            </div>
+            <div class="res-block">
+              <h3 class="res-h3">Tiempo medio por categoría [s]</h3>
+              <div id="res-chart-tt" class="chart"></div>
+            </div>
+            <div class="res-block">
+              <h3 class="res-h3">Velocidad media por categoría [km/h]</h3>
+              <div id="res-chart-vel" class="chart"></div>
+            </div>
+            <div class="res-block">
+              <h3 class="res-h3">Colas por acceso [m]</h3>
+              <div id="res-chart-colas" class="chart"></div>
+            </div>
+            <div class="res-block">
+              <h3 class="res-h3">Entradas y salidas por nodo</h3>
+              <div id="res-chart-nodos" class="chart"></div>
+            </div>
+          </div>
+
+          <div class="res-tablas">
+            <div class="res-block">
+              <h3 class="res-h3">Por categoría</h3>
+              <table class="mini-table">
+                <thead><tr><th>Cat.</th><th>n</th><th>TT x̄ [s]</th><th>Vel. [km/h]</th></tr></thead>
+                <tbody id="res-cat"></tbody>
+              </table>
+            </div>
+            <div class="res-block">
+              <h3 class="res-h3">Colas por acceso (fin de rojo)</h3>
+              <table class="mini-table">
+                <thead><tr><th>Acceso</th><th>Ciclos</th><th>Máx [m]</th><th>Mediana [m]</th></tr></thead>
+                <tbody id="res-colas"></tbody>
+              </table>
+            </div>
+            <div class="res-block">
+              <h3 class="res-h3">Entradas / salidas por nodo</h3>
+              <table class="mini-table">
+                <thead><tr><th>Nodo</th><th>Entraron</th><th>Salieron</th></tr></thead>
+                <tbody id="res-nodos"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="res-compare">
+            <div class="res-head">
+              <h3 class="res-h3">Comparación de corridas</h3>
+              <div class="res-head-actions">
+                <button id="btn-nueva-corrida" class="btn btn-sm btn-primary" title="Reinicia con la semilla siguiente y corre todo">▶ Nueva corrida (semilla +1)</button>
+                <button id="btn-export-cmp" class="btn btn-sm btn-success" title="Descargar la tabla de comparación en CSV">⬇ Exportar CSV</button>
+                <button id="btn-limpiar-corridas" class="btn btn-sm" title="Borrar las corridas guardadas para comparar">🗑 Limpiar</button>
+              </div>
+            </div>
+            <p id="cmp-note" class="subtitle">Aún no hay corridas guardadas.</p>
+            <table class="mini-table">
+              <thead>
+                <tr><th>Semilla</th><th>Flujo</th><th>Gen.</th><th>Sal.</th><th>TT x̄ [s]</th><th>Vel. [km/h]</th><th>Cola máx. [m]</th><th>Δ TT [s]</th></tr>
+              </thead>
+              <tbody id="res-compare-tabla"></tbody>
+            </table>
+            <div class="res-grid">
+              <div class="res-block">
+                <h3 class="res-h3">TT medio por corrida [s]</h3>
+                <div id="res-chart-cmp-tt" class="chart"></div>
+              </div>
+              <div class="res-block">
+                <h3 class="res-h3">Velocidad media por corrida [km/h]</h3>
+                <div id="res-chart-cmp-vel" class="chart"></div>
+              </div>
+              <div class="res-block">
+                <h3 class="res-h3">Generados y salidos por corrida</h3>
+                <div id="res-chart-cmp-bal" class="chart"></div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="export-msg" class="export-msg hidden"></div>

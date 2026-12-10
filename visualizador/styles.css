@@ -330,6 +330,106 @@ body {
 }
 .mini-table th:first-child, .mini-table td:first-child { text-align: left; font-weight: 700; }
 
+.res-h3 {
+  margin: 12px 0 4px 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+#card-resultados {
+  border: 1px solid #bfdbfe;
+  background: #f8fbff;
+}
+
+.res-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.res-head h2 { margin: 0; }
+.res-head-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.res-body { display: flex; flex-direction: column; gap: 6px; }
+
+.res-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.res-tablas {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.res-block {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: #fff;
+  min-width: 0;
+}
+
+.res-block .res-h3 { margin-top: 2px; }
+
+.chart-svg { width: 100%; height: auto; display: block; }
+.ch-lbl { font: 600 9px "Segoe UI", sans-serif; fill: #334155; }
+.ch-val { font: 600 8.5px "Segoe UI", sans-serif; fill: #0f172a; }
+.ch-leyenda {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 10px;
+  color: #475569;
+  margin-top: 2px;
+}
+.ch-leyenda i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+
+.res-compare {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed #bfdbfe;
+}
+
+.res-compare .mini-table { margin-bottom: 8px; }
+
+/* Pantalla completa de resultados */
+#card-resultados.pantalla-completa {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow-y: auto;
+  padding: 18px 24px 28px 24px;
+  background: #f8fbff;
+}
+
+#card-resultados.pantalla-completa .res-grid {
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+#card-resultados.pantalla-completa .res-tablas {
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+#card-resultados.pantalla-completa .kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+#card-resultados.pantalla-completa .res-h3 { font-size: 12px; }
+
+body.sin-scroll { overflow: hidden; }
+
 .export-msg {
   background: #ecfdf5;
   border: 1px solid #a7f3d0;

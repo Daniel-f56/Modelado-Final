@@ -18,8 +18,8 @@
   },
   "categorias": {
     "auto":   {"longitud_m": 4.5, "a_m_s2": 1.7, "b_m_s2": 3.4, "v_deseada_m_s": 8.33},
-    "moto":   {"longitud_m": 2.0, "a_m_s2": 2.5, "b_m_s2": 4.0, "v_deseada_m_s": 8.33},
-    "buseta": {"longitud_m": 8.0, "a_m_s2": 1.0, "b_m_s2": 3.0, "v_deseada_m_s": 8.33}
+    "moto":   {"longitud_m": 2.0, "a_m_s2": 2.5, "b_m_s2": 4.0, "v_deseada_m_s": 11.11},
+    "buseta": {"longitud_m": 8.0, "a_m_s2": 1.0, "b_m_s2": 3.0, "v_deseada_m_s": 6.94}
   },
   "gipps": {
     "tau_s": 0.6667,

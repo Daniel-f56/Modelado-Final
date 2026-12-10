@@ -22,6 +22,13 @@ sys.path.insert(0, str(RAIZ))
 from modelo import SimulacionRed, cargar_config_red, resumir_red  # noqa: E402
 
 
+def resultados_red(sim):
+    """Resumen de la corrida, listo para mostrar en la interfaz."""
+    resumen = resumir_red(sim, sim.res)
+    resumen["t_final_s"] = round(sim.t, 1)
+    return resumen
+
+
 class EstadoServidor:
     def __init__(self, ruta_cfg=None, semilla=None):
         self.ruta_cfg = ruta_cfg
@@ -49,6 +56,12 @@ class EstadoServidor:
                 semilla = int(overrides["semilla"])
         self.sim = SimulacionRed(cfg, semilla=semilla)
         return self.sim.snapshot()
+
+    def ejecutar_todo(self):
+        """Corre la simulación hasta el final y devuelve el resumen de resultados."""
+        while self.sim.t < self.sim.duracion - 1e-12:
+            self.sim.paso()
+        return resultados_red(self.sim)
 
     def topologia(self):
         c = self.sim.cfg
@@ -120,6 +133,19 @@ def crear_handler(estado: EstadoServidor):
                         while estado.sim.t < t0 - 1e-9 and estado.sim.t < estado.sim.duracion - 1e-12:
                             estado.sim.paso()
                         return self._send_json(estado.sim.snapshot())
+
+                    if self.path == "/api/run_all":
+                        resumen = estado.ejecutar_todo()
+                        return self._send_json({
+                            "snapshot": estado.sim.snapshot(),
+                            "resultados": resumen,
+                        })
+
+                    if self.path == "/api/results":
+                        return self._send_json({
+                            "snapshot": estado.sim.snapshot(),
+                            "resultados": resultados_red(estado.sim),
+                        })
 
                     if self.path == "/api/reset":
                         snap = estado.reiniciar(overrides=payload)
