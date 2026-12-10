@@ -1,10 +1,6 @@
 const RUTAS_RESALTADAS = {
   ninguna: new Set(),
-  circuito: new Set(["A-C", "C-E", "E-F", "F-H", "H-G", "G-D", "D-B"]),
-  calle11: new Set(["A-C", "C-E", "E-F"]),
-  calle10a: new Set(["F-H", "H-G", "G-D", "D-B"]),
-  cra13: new Set(["A-B"]),
-  bucle: new Set(["C-E", "E-F", "F-H", "H-G", "G-D", "D-C"]),
+  corredor: new Set(["F-A", "A-B", "B-C", "C-D"]),
 };
 
 const COLOR_CAT = {
@@ -299,15 +295,12 @@ function renderScene() {
   const sems = state.snap.semaforos || {};
   const mSem = state.topo.geometria.margen_semaforo_m || 5.0;
   const lExt = state.topo.geometria.distancia_aprox_entrada_a_m || 60.0;
-  if (sems.A) {
-    drawStopBarAndSignal(state.polylines["A_norte"], "A_norte", sems.A["A_norte"], mSem, lExt);
-    drawStopBarAndSignal(state.polylines["A_oeste"], "A_oeste", sems.A["A_oeste"], mSem, lExt);
-  }
-  if (sems.B) {
-    const trAB = state.topo.tramos.find((t) => t.id === "A-B");
-    const trDB = state.topo.tramos.find((t) => t.id === "D-B");
-    drawStopBarAndSignal(state.polylines["A-B"], "A-B", sems.B["A-B"], mSem, trAB.longitud_m);
-    drawStopBarAndSignal(state.polylines["D-B"], "D-B", sems.B["D-B"], mSem, trDB.longitud_m);
+  // Semáforo D (ex B): señales en C-D (sur) y A0-D (oeste).
+  if (sems.D) {
+    const trDB = state.topo.tramos.find((t) => t.id === "C-D");
+    if (trDB) drawStopBarAndSignal(state.polylines["C-D"], "C-D", sems.D["C-D"], mSem, trDB.longitud_m);
+    const trAB = state.topo.tramos.find((t) => t.id === "A0-D");
+    if (trAB) drawStopBarAndSignal(state.polylines["A0-D"], "A0-D", sems.D["A0-D"], mSem, trAB.longitud_m);
   }
 
   // 4. Interpolación suave de vehículos entre prevSnap y snap
@@ -345,9 +338,9 @@ function renderScene() {
     drawVehicle(pose.x, pose.y, pose.angle, s.cat, false);
   }
 
-  // 5. Nodos A-G
+  // 5. Nodos del corredor
   for (const [nid, nd] of Object.entries(state.topo.nodos)) {
-    const tieneSem = nid === "A" || nid === "B";
+    const tieneSem = nid === "D";
     if (tieneSem) {
       ctx.beginPath();
       ctx.arc(nd.x, nd.y, 7.2, 0, Math.PI * 2);
@@ -431,7 +424,7 @@ function renderChart() {
   const gw = W - pad.l - pad.r;
   const gh = H - pad.t - pad.b;
 
-  const maxQ = Math.max(40, ...series.map((d) => Math.max(d.q_AB, d.q_DB, d.q_A)));
+  const maxQ = Math.max(40, ...series.map((d) => Math.max(d.q_AB, d.q_DB)));
   c.strokeStyle = "#e2e8f0";
   c.lineWidth = 1;
   for (let i = 0; i <= 2; i++) {
@@ -460,10 +453,9 @@ function renderChart() {
 
   drawLine("q_AB", "#2563eb");
   drawLine("q_DB", "#dc2626");
-  drawLine("q_A", "#16a34a");
 
   // Leyenda superior
-  const items = [["B(A→B)", "#2563eb"], ["B(D→B)", "#dc2626"], ["Ent. A", "#16a34a"]];
+  const items = [["B(A→B)", "#2563eb"], ["B(D→B)", "#dc2626"]];
   let lx = pad.l;
   c.font = "10px 'Segoe UI', sans-serif";
   for (const [lbl, col] of items) {
@@ -513,13 +505,9 @@ function updateUI(snap) {
     el.textContent = `${obj.fase.toUpperCase()} ${Math.ceil(obj.restante_s)}s`;
     el.className = `pill pill-${obj.fase}`;
   };
-  if (snap.semaforos.A) {
-    updatePill("sem-A_norte", snap.semaforos.A.A_norte);
-    updatePill("sem-A_oeste", snap.semaforos.A.A_oeste);
-  }
   if (snap.semaforos.B) {
-    updatePill("sem-D-B", snap.semaforos.B["D-B"]);
-    updatePill("sem-A-B", snap.semaforos.B["A-B"]);
+    updatePill("sem-C-D", snap.semaforos.D["C-D"]);
+    updatePill("sem-A0-D", snap.semaforos.D["A0-D"]);
   }
 
   // Tabla por nodo
@@ -771,7 +759,9 @@ function renderResultados(r) {
 
   const ent = r.generados_por_nodo || {};
   const sal = r.salidos_por_nodo || {};
-  const nodos = Object.keys(ent).length ? Object.keys(ent) : Object.keys(sal);
+  const focusNodos = state.topo ? Object.keys(state.topo.nodos) : Object.keys(ent);
+  const nodos = (Object.keys(ent).length ? Object.keys(ent) : Object.keys(sal))
+    .filter((n) => focusNodos.includes(n));
   document.getElementById("res-nodos").innerHTML = nodos
     .map((n) => `<tr><td>${n}</td><td>${ent[n] ?? 0}</td><td>${sal[n] ?? 0}</td></tr>`)
     .join("");

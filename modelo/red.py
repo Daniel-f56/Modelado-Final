@@ -5,8 +5,8 @@ un grafo dirigido de nodos (A-H) y tramos de sentido único, incorporando:
   - Entradas ponderadas en A, C, E, G y H con llegadas de Poisson.
   - Nodo H: bifurcación sur de Cl 10a. Recibe desde F (14 m) y desde el sur, y
     solo entrega hacia G (65 m). F ya no es entrada; solo entrega y permite salir.
-  - Dos semáforos en fases opuestas en el nodo A (accesos externos norte y oeste)
-    y dos semáforos en fases opuestas en el nodo B (tramos internos A-B y D-B).
+  - Dos semáforos en fases opuestas en el nodo A0 (accesos externos norte y oeste)
+    y dos semáforos en fases opuestas en el nodo D (tramos internos A0-D y C-D).
   - Probabilidades de giro en A, D y F, con transferencia segura entre tramos.
   - Medición de colas al final de cada rojo en los cuatro accesos semaforizados y
     métricas de tiempo de recorrido, velocidad media y balance de vehículos.
@@ -19,7 +19,7 @@ import numpy as np
 VERDE, AMARILLO, ROJO = "verde", "amarillo", "rojo"
 
 # Nodo de la red al que pertenece cada clave de entrada externa
-_NODO_DE_ENTRADA = {"A_norte": "A", "A_oeste": "A"}
+_NODO_DE_ENTRADA = {"A0_norte": "A0", "A0_oeste": "A0"}
 
 
 @dataclass
@@ -216,19 +216,19 @@ class SimulacionRed:
         suma_pesos = sum(pesos.values())
         self.lambdas_entrada = {}
         if suma_pesos <= 0 or flujo_total <= 0:
-            for clave in ("A_norte", "A_oeste", "C", "E", "G", "H"):
+            for clave in ("A0_norte", "A0_oeste", "C0", "E", "B", "A"):
                 self.lambdas_entrada[clave] = 0.0
             return
 
         # A reparte su peso entre A_norte y A_oeste
-        peso_a = pesos.get("A", 0.0)
+        peso_a = pesos.get("A0", 0.0)
         acc = cfg["accesos_externos"]
-        w_an = float(acc["A_norte"].get("peso", 0.5))
-        w_ao = float(acc["A_oeste"].get("peso", 0.5))
+        w_an = float(acc["A0_norte"].get("peso", 0.5))
+        w_ao = float(acc["A0_oeste"].get("peso", 0.5))
         s_a = max(w_an + w_ao, 1e-9)
-        self.lambdas_entrada["A_norte"] = (flujo_total * (peso_a / suma_pesos) * (w_an / s_a)) / 3600.0
-        self.lambdas_entrada["A_oeste"] = (flujo_total * (peso_a / suma_pesos) * (w_ao / s_a)) / 3600.0
-        for nid in ("C", "E", "G", "H"):
+        self.lambdas_entrada["A0_norte"] = (flujo_total * (peso_a / suma_pesos) * (w_an / s_a)) / 3600.0
+        self.lambdas_entrada["A0_oeste"] = (flujo_total * (peso_a / suma_pesos) * (w_ao / s_a)) / 3600.0
+        for nid in ("C0", "E", "B", "A"):
             self.lambdas_entrada[nid] = (flujo_total * (pesos.get(nid, 0.0) / suma_pesos)) / 3600.0
 
         self._configurar_composicion_por_entrada()
@@ -240,7 +240,7 @@ class SimulacionRed:
         p_bus_global = float(comp.get("buseta", 0.0))
         sum_otros = sum(float(comp[c]) for c in self.nombres_cat if c != "buseta")
         # Reparto de la cuota global de busetas: A 45 %, H 45 %, G 10 %.
-        cuotas_bus = {"A_oeste": 0.45, "H": 0.45, "G": 0.10}
+        cuotas_bus = {"A0_oeste": 0.45, "A": 0.45, "B": 0.10}
 
         p_bus_por_clave = {}
         for clave, frac in cuotas_bus.items():
@@ -318,48 +318,52 @@ class SimulacionRed:
             # Buseta: entra por A (A->B o A->C->E->F), por H (H->G->D->B)
             # o por G (G->D->B). Sale por la calle este si llega a B desde A;
             # si llega a B desde D, sale por la calle norte.
-            if tramo_id in ("A_norte", "A_oeste"):
-                return self._elegir_giro("A")
-            if tramo_id == "A-C":
-                return "C-E"
-            if tramo_id == "C-E":
+            if tramo_id in ("A0_norte", "A0_oeste"):
+                return self._elegir_giro("A0")
+            if tramo_id == "A0-C0":
+                return "C0-E"
+            if tramo_id == "C0-E":
                 return "E-F"
-            if tramo_id in ("H_sur", "F-H"):
-                return "H-G"
-            if tramo_id == "H-G":
-                return "G-D"
-            if tramo_id == "G-D":
-                return "D-B"
+            if tramo_id == "B_este":
+                return "B-C"
+            if tramo_id in ("A_sur", "F-A"):
+                return "A-B"
+            if tramo_id == "A-B":
+                return "B-C"
+            if tramo_id == "B-C":
+                return "C-D"
             return "SALIDA"
 
-        if tramo_id in ("A_norte", "A_oeste"):
-            return self._elegir_giro("A")
-        if tramo_id in ("A-B", "D-B"):
+        if tramo_id in ("A0_norte", "A0_oeste"):
+            return self._elegir_giro("A0")
+        if tramo_id in ("A0-D", "C-D"):
             return "SALIDA"
-        if tramo_id in ("A-C", "D-C"):
-            return "C-E"
-        if tramo_id == "C-E":
+        if tramo_id in ("A0-C0", "C-C0"):
+            return "C0-E"
+        if tramo_id == "C0-E":
             return "E-F"
         if tramo_id == "E-F":
             return self._elegir_giro("F_desde_E")
-        if tramo_id in ("F-H", "H_sur"):
-            return "H-G"
-        if tramo_id == "H-G":
-            return "G-D"
-        if tramo_id == "G-D":
-            return self._elegir_giro("D")
+        if tramo_id == "B_este":
+            return "B-C"
+        if tramo_id in ("F-A", "A_sur"):
+            return "A-B"
+        if tramo_id == "A-B":
+            return "B-C"
+        if tramo_id == "B-C":
+            return self._elegir_giro("C")
         return "SALIDA"
 
     def _elegir_salida_visual(self, nodo_salida, tramo_origen, cat=None):
-        if nodo_salida == "B" and cat == "buseta":
-            # Buseta desde A sale por B_este; buseta desde H (via D) sale por B_norte.
-            return "B_norte" if tramo_origen == "D-B" else "B_este"
-        if nodo_salida == "B":
-            if tramo_origen == "D-B":
-                return "B_norte" if self.rng.random() < 0.75 else "B_este"
-            return "B_este" if self.rng.random() < 0.75 else "B_norte"
+        if nodo_salida == "D" and cat == "buseta":
+            # Buseta desde A (A0) sale por D_este; buseta desde el corredor (via C) sale por D_norte.
+            return "D_norte" if tramo_origen == "C-D" else "D_este"
         if nodo_salida == "D":
-            return "D_este"
+            if tramo_origen == "C-D":
+                return "D_norte" if self.rng.random() < 0.75 else "D_este"
+            return "D_este" if self.rng.random() < 0.75 else "D_norte"
+        if nodo_salida == "C":
+            return "C_este"
         return "F_sur"
 
     # ------------------------------------------------------------------ Gipps
@@ -422,12 +426,12 @@ class SimulacionRed:
 
     def _intentar_entradas(self):
         mapa_tramo_inicial = {
-            "A_norte": "A_norte",
-            "A_oeste": "A_oeste",
-            "C": "C-E",
+            "A0_norte": "A0_norte",
+            "A0_oeste": "A0_oeste",
+            "C0": "C0-E",
             "E": "E-F",
-            "G": "G-D",
-            "H": "H_sur",
+            "B": "B_este",
+            "A": "A_sur",
         }
         for clave, cola in self.esperas.items():
             tramo = self.tramos[mapa_tramo_inicial[clave]]
@@ -745,10 +749,10 @@ class SimulacionRed:
 
         if self.t - self._ultimo_muestreo_serie >= 4.0 - 1e-6:
             self._ultimo_muestreo_serie = self.t
-            _, q_ab, _ = self.cola_en_tramo("A-B")
-            _, q_db, _ = self.cola_en_tramo("D-B")
-            _, q_an, _ = self.cola_en_tramo("A_norte")
-            _, q_ao, _ = self.cola_en_tramo("A_oeste")
+            _, q_ab, _ = self.cola_en_tramo("A0-D")
+            _, q_db, _ = self.cola_en_tramo("C-D")
+            _, q_an, _ = self.cola_en_tramo("A0_norte")
+            _, q_ao, _ = self.cola_en_tramo("A0_oeste")
             vel_inst = [v.v * 3.6 for tr in self.tramos.values() for v in tr.activos]
             self.historial_series.append({
                 "t": round(self.t, 1),
@@ -835,9 +839,9 @@ class SimulacionRed:
                 "n_medidos": len(completados),
                 "tt_medio_s": round(tt_medio, 1) if tt_medio is not None else None,
                 "vel_media_kmh": round(vel_media, 1) if vel_media is not None else None,
-                "cola_AB_m": stats_tramo["A-B"]["cola_m"],
-                "cola_DB_m": stats_tramo["D-B"]["cola_m"],
-                "cola_A_m": round(max(stats_tramo["A_norte"]["cola_m"], stats_tramo["A_oeste"]["cola_m"]), 1),
+                "cola_AB_m": stats_tramo["A0-D"]["cola_m"],
+                "cola_DB_m": stats_tramo["C-D"]["cola_m"],
+                "cola_A_m": round(max(stats_tramo["A0_norte"]["cola_m"], stats_tramo["A0_oeste"]["cola_m"]), 1),
                 "flujo_efectivo_veh_h": round(self.cfg["demanda"]["flujo_total_veh_h"] * self.cfg["demanda"]["factor_flujo"], 0),
                 "por_nodo_ent": self.res.generados_por_nodo,
                 "por_nodo_sal": self.res.salidos_por_nodo,
@@ -875,7 +879,8 @@ def resumir_red(sim, res):
 
     colas_med = [c for c in res.colas if c["t_s"] >= t0]
     colas_por_acceso = {}
-    for acc in ("A_norte", "A_oeste", "A-B", "D-B"):
+    # Visualización enfocada en el corredor A-B-C-D: solo accesos al nodo D.
+    for acc in ("A0-D", "C-D"):
         sub = [c["longitud_m"] for c in colas_med if c["acceso"] == acc]
         colas_por_acceso[acc] = {
             "n_ciclos": len(sub),

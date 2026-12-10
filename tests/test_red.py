@@ -12,15 +12,15 @@ def test_red_topologia_y_distancias():
     cfg = cargar_config_red()
     dist = {t["id"]: t["longitud_m"] for t in cfg["tramos"]}
     assert dist == {
-        "A-B": 100.0,
-        "A-C": 106.0,
-        "C-E": 82.0,
+        "A0-D": 100.0,
+        "A0-C0": 106.0,
+        "C0-E": 82.0,
         "E-F": 141.0,
-        "F-H": 14.0,
-        "H-G": 65.0,
-        "G-D": 116.0,
-        "D-B": 106.0,
-        "D-C": 111.0,
+        "F-A": 14.0,
+        "A-B": 65.0,
+        "B-C": 116.0,
+        "C-D": 106.0,
+        "C-C0": 111.0,
     }
 
 
@@ -100,15 +100,15 @@ def test_red_proporciones_demanda_y_giros():
     res = sim.ejecutar()
     gen = res.generados_por_nodo
     # Nodos sin entrada externa deben tener 0 generados
-    assert gen["B"] == 0 and gen["D"] == 0
+    assert gen["D"] == 0 and gen["C"] == 0
     # Pesos relativos: A=5, H=5, G=2, C=1.5, E=0.2. F ya no es entrada.
-    assert gen["A"] > gen["G"] > gen["C"] > gen["E"]
+    assert gen["A0"] > gen["B"] > gen["C0"] > gen["E"]
     assert gen["F"] == 0
-    assert gen["H"] > gen["G"]
+    assert gen["A"] > gen["B"]
     # Salidas solo en B, D y F
     sal = res.salidos_por_nodo
-    assert sal["A"] == 0 and sal["C"] == 0 and sal["E"] == 0 and sal["G"] == 0
-    assert sal["B"] > sal["D"] and sal["F"] > sal["D"]
+    assert sal["A0"] == 0 and sal["C0"] == 0 and sal["E"] == 0 and sal["B"] == 0
+    assert sal["D"] > sal["C"] and sal["F"] > sal["C"]
 
 
 def test_red_snapshot_ui():
@@ -118,7 +118,7 @@ def test_red_snapshot_ui():
         sim.paso()
     snap = sim.snapshot()
     assert "vehiculos" in snap and "semaforos" in snap and "kpis" in snap
-    assert "A" in snap["semaforos"] and "B" in snap["semaforos"]
+    assert "A0" in snap["semaforos"] and "D" in snap["semaforos"]
 
 
 def test_red_reglas_exclusivas_busetas():
@@ -126,7 +126,7 @@ def test_red_reglas_exclusivas_busetas():
         simulacion={"duracion_s": 3900.0, "calentamiento_s": 300.0, "semilla": 42, "intervalo_reporte_s": 900.0}
     )
     sim = SimulacionRed(cfg, semilla=42)
-    tramos_prohibidos_buseta = {"A_norte", "F-H", "D-C"}
+    tramos_prohibidos_buseta = {"A0_norte", "F-A", "C-C0"}
     carriles_ao_buseta = set()
     busetas_en_prohibidos = 0
     salida_por_id = {}
@@ -136,7 +136,7 @@ def test_red_reglas_exclusivas_busetas():
         for tid in tramos_prohibidos_buseta:
             if any(v.cat == "buseta" for v in sim.tramos[tid].activos):
                 busetas_en_prohibidos += 1
-        for v in sim.tramos["A_oeste"].activos:
+        for v in sim.tramos["A0_oeste"].activos:
             if v.cat == "buseta":
                 carriles_ao_buseta.add(v.carril)
         for s in sim.salientes_visuales:
@@ -147,33 +147,33 @@ def test_red_reglas_exclusivas_busetas():
     assert busetas_en_prohibidos == 0
     assert len(busetas_salidas) > 20
     assert carriles_ao_buseta == {0, 1}
-    busetas_de_a = [v for v in busetas_salidas if v.origen_entrada == "A"]
-    busetas_de_h = [v for v in busetas_salidas if v.origen_entrada == "H"]
-    busetas_de_g = [v for v in busetas_salidas if v.origen_entrada == "G"]
+    busetas_de_a = [v for v in busetas_salidas if v.origen_entrada == "A0"]
+    busetas_de_h = [v for v in busetas_salidas if v.origen_entrada == "A"]
+    busetas_de_g = [v for v in busetas_salidas if v.origen_entrada == "B"]
     assert busetas_de_a and busetas_de_h and busetas_de_g
     for b in busetas_de_a:
         # Sale por F o llega a B desde A (A-B) y sale por la calle este.
-        assert b.tramos_recorridos in (["A-B"], ["A-C", "C-E", "E-F"])
-        if b.tramos_recorridos == ["A-B"]:
-            assert salida_por_id[b.id] == "B_este"
+        assert b.tramos_recorridos in (["A0-D"], ["A0-C0", "C0-E", "E-F"])
+        if b.tramos_recorridos == ["A0-D"]:
+            assert salida_por_id[b.id] == "D_este"
     for b in busetas_de_h:
         # Ruta fija: H -> G -> D -> B, salida por la calle norte de B.
-        assert b.tramos_recorridos == ["H-G", "G-D", "D-B"]
-        assert salida_por_id[b.id] == "B_norte"
+        assert b.tramos_recorridos == ["A-B", "B-C", "C-D"]
+        assert salida_por_id[b.id] == "D_norte"
     for b in busetas_de_g:
         # Ruta fija: G -> D -> B, salida por la calle norte de B.
-        assert b.tramos_recorridos == ["G-D", "D-B"]
-        assert salida_por_id[b.id] == "B_norte"
+        assert b.tramos_recorridos == ["B-C", "C-D"]
+        assert salida_por_id[b.id] == "D_norte"
 
-    # Autos y motos siguen usando toda la red, incluidos A-B, A-C-E-F y F-H-G-D-B
-    autos_motos_fg = [v for v in res.vehiculos if v.cat in ("auto", "moto") and "H-G" in v.tramos_recorridos]
-    autos_motos_ab = [v for v in res.vehiculos if v.cat in ("auto", "moto") and v.tramos_recorridos == ["A-B"]]
+    # Autos y motos siguen usando toda la red, incluidos el corredor A-B-C-D, A0-C0-E-F y la via F-A
+    autos_motos_fg = [v for v in res.vehiculos if v.cat in ("auto", "moto") and "A-B" in v.tramos_recorridos]
+    autos_motos_ab = [v for v in res.vehiculos if v.cat in ("auto", "moto") and v.tramos_recorridos == ["A0-D"]]
     assert len(autos_motos_fg) > 0
     assert len(autos_motos_ab) > 0
 
     # Promedio empírico sobre 5 réplicas: ~7 % busetas (Opción 1) y motos (52 %) > autos (41 %)
     tot_cat = {"auto": 0, "moto": 0, "buseta": 0}
-    tot_bus_origen = {"A": 0, "H": 0, "G": 0}
+    tot_bus_origen = {"A0": 0, "A": 0, "B": 0}
     for sem in (101, 102, 103, 104, 105):
         r_rep = SimulacionRed(cfg, semilla=sem).ejecutar()
         for v in r_rep.vehiculos:
@@ -184,11 +184,11 @@ def test_red_reglas_exclusivas_busetas():
     prop_buseta = tot_cat["buseta"] / tot_v
     assert 0.06 <= prop_buseta <= 0.08
     assert tot_cat["moto"] > tot_cat["auto"]
-    # Reparto de busetas: 45 % A, 45 % H, 10 % G.
+    # Reparto de busetas: 45 % A0, 45 % A (ex H), 10 % B (ex G).
     n_bus = sum(tot_bus_origen.values())
+    assert 0.41 <= tot_bus_origen["A0"] / n_bus <= 0.49
     assert 0.41 <= tot_bus_origen["A"] / n_bus <= 0.49
-    assert 0.41 <= tot_bus_origen["H"] / n_bus <= 0.49
-    assert 0.06 <= tot_bus_origen["G"] / n_bus <= 0.14
+    assert 0.06 <= tot_bus_origen["B"] / n_bus <= 0.14
 
 
 def test_red_nodo_h_bifurcacion():
@@ -196,10 +196,10 @@ def test_red_nodo_h_bifurcacion():
     cfg = cargar_config_red()
     nodos = cfg["nodos"]
     assert nodos["F"]["peso_entrada"] == 0.0
-    assert nodos["H"]["peso_entrada"] > 0.0
-    assert [t["id"] for t in cfg["tramos"] if t["origen"] == "H"] == ["H-G"]
-    assert [t["id"] for t in cfg["tramos"] if t["destino"] == "H"] == ["F-H"]
-    assert cfg["accesos_externos"]["H_sur"]["nodo"] == "H"
+    assert nodos["A"]["peso_entrada"] > 0.0
+    assert [t["id"] for t in cfg["tramos"] if t["origen"] == "A"] == ["A-B"]
+    assert [t["id"] for t in cfg["tramos"] if t["destino"] == "A"] == ["F-A"]
+    assert cfg["accesos_externos"]["A_sur"]["nodo"] == "A"
     assert "F-G" not in {t["id"] for t in cfg["tramos"]}
 
 
@@ -208,14 +208,14 @@ def test_red_flujo_por_h_solo_va_a_g():
         simulacion={"duracion_s": 1200.0, "calentamiento_s": 120.0, "semilla": 5, "intervalo_reporte_s": 300.0}
     )
     res = SimulacionRed(cfg, semilla=5).ejecutar()
-    de_h = [v for v in res.vehiculos if v.origen_entrada == "H"]
-    pasan_por_h = [v for v in res.vehiculos if "H-G" in v.tramos_recorridos]
+    de_h = [v for v in res.vehiculos if v.origen_entrada == "A"]
+    pasan_por_h = [v for v in res.vehiculos if "A-B" in v.tramos_recorridos]
     assert de_h and pasan_por_h
     for v in de_h:
-        assert v.tramos_recorridos[0] == "H-G"
+        assert v.tramos_recorridos[0] == "A-B"
     for v in pasan_por_h:
-        i = v.tramos_recorridos.index("H-G")
-        assert v.tramos_recorridos[i + 1] == "G-D"
+        i = v.tramos_recorridos.index("A-B")
+        assert v.tramos_recorridos[i + 1] == "B-C"
     for v in res.vehiculos:
-        if "F-H" in v.tramos_recorridos:
-            assert v.tramos_recorridos[v.tramos_recorridos.index("F-H") + 1] == "H-G"
+        if "F-A" in v.tramos_recorridos:
+            assert v.tramos_recorridos[v.tramos_recorridos.index("F-A") + 1] == "A-B"

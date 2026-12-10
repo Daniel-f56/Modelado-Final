@@ -65,12 +65,18 @@ class EstadoServidor:
 
     def topologia(self):
         c = self.sim.cfg
+        # Visualización enfocada en el corredor A-B-C-D: solo se envían al
+        # navegador los elementos de esa vía (más pequeños stubs de entrada/salida).
+        nodos_visibles = {"A", "B", "C", "D"}
+        tramos_visibles = {"F-A", "A-B", "B-C", "C-D", "A0-D", "C-C0"}
+        accesos_visibles = {"A_sur", "B_este"}
+        salidas_visibles = {"D_norte", "D_este", "C_este"}
         return {
             "geometria": c["geometria"],
-            "nodos": c["nodos"],
-            "tramos": c["tramos"],
-            "accesos_externos": c["accesos_externos"],
-            "salidas_externas": c["salidas_externas"],
+            "nodos": {k: v for k, v in c["nodos"].items() if k in nodos_visibles},
+            "tramos": [t for t in c["tramos"] if t["id"] in tramos_visibles],
+            "accesos_externos": {k: v for k, v in c["accesos_externos"].items() if k in accesos_visibles},
+            "salidas_externas": {k: v for k, v in c["salidas_externas"].items() if k in salidas_visibles},
             "demanda": c["demanda"],
         }
 

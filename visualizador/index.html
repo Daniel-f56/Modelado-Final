@@ -12,7 +12,7 @@
       <div class="brand-dot"></div>
       <div>
         <h1>Corredor San Agustín – Parque Central (Ocaña)</h1>
-        <p class="subtitle">Microsimulación de red basada en Gipps (1981) · Nodos A–H y semáforos opuestos</p>
+        <p class="subtitle">Microsimulación del corredor H → G → D → B (Cl 10a) · Gipps (1981)</p>
       </div>
     </div>
 
@@ -51,11 +51,7 @@
           <label for="sel-ruta">Ruta resaltada:</label>
           <select id="sel-ruta">
             <option value="ninguna">Ninguna</option>
-            <option value="circuito">A → C → E → F → H → G → D → B (Circuito completo)</option>
-            <option value="calle11">A → C → E → F (Calle 11)</option>
-            <option value="calle10a">F → H → G → D → B (Calle 10a)</option>
-            <option value="cra13">A → B (Carrera 13)</option>
-            <option value="bucle">C → E → F → H → G → D → C (Bucle Cra 14)</option>
+            <option value="corredor">F → H → G → D → B (Corredor estudiado)</option>
           </select>
         </div>
         <div class="tool-group">
@@ -101,14 +97,9 @@
         <h2>Estado de semáforos (fases opuestas)</h2>
         <div class="sem-grid">
           <div class="sem-box">
-            <div class="sem-title">Nodo A (Entradas)</div>
-            <div class="sem-row"><span>A-Norte</span><span id="sem-A_norte" class="pill">—</span></div>
-            <div class="sem-row"><span>A-Oeste</span><span id="sem-A_oeste" class="pill">—</span></div>
-          </div>
-          <div class="sem-box">
             <div class="sem-title">Nodo B (Salidas)</div>
-            <div class="sem-row"><span>D→B (Sur)</span><span id="sem-D-B" class="pill">—</span></div>
-            <div class="sem-row"><span>A→B (Oeste)</span><span id="sem-A-B" class="pill">—</span></div>
+            <div class="sem-row"><span>C→D (Sur)</span><span id="sem-C-D" class="pill">—</span></div>
+            <div class="sem-row"><span>A0→D (Oeste)</span><span id="sem-A0-D" class="pill">—</span></div>
           </div>
         </div>
       </div>

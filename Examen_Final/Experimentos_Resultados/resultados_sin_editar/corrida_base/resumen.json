@@ -1,0 +1,66 @@
+{
+  "n_vehiculos_medidos": 2331,
+  "tiempo_recorrido_medio_s": 58.87138431237027,
+  "velocidad_promedio_kmh": 18.528526426561317,
+  "por_categoria": {
+    "auto": {
+      "n": 948,
+      "tiempo_recorrido_medio_s": 59.45855420096362,
+      "velocidad_promedio_kmh": 18.345552034669584
+    },
+    "moto": {
+      "n": 1248,
+      "tiempo_recorrido_medio_s": 57.5574585131989,
+      "velocidad_promedio_kmh": 18.95149695933605
+    },
+    "buseta": {
+      "n": 135,
+      "tiempo_recorrido_medio_s": 66.89466092703205,
+      "velocidad_promedio_kmh": 16.306234083312454
+    }
+  },
+  "n_fines_de_rojo_medidos": 34,
+  "cola_max_m": 175.80235159000478,
+  "cola_mediana_m": 88.40614245336184,
+  "cola_max_vehiculos": 57,
+  "colas_por_intervalo": [
+    {
+      "desde_s": 300.0,
+      "hasta_s": 1200.0,
+      "n_colas": 9,
+      "cola_max_m": 147.57362745145153,
+      "cola_mediana_m": 91.74466283710771
+    },
+    {
+      "desde_s": 1200.0,
+      "hasta_s": 2100.0,
+      "n_colas": 8,
+      "cola_max_m": 90.0,
+      "cola_mediana_m": 76.30941439249682
+    },
+    {
+      "desde_s": 2100.0,
+      "hasta_s": 3000.0,
+      "n_colas": 8,
+      "cola_max_m": 119.00038265706715,
+      "cola_mediana_m": 96.0746422067266
+    },
+    {
+      "desde_s": 3000.0,
+      "hasta_s": 3900.0,
+      "n_colas": 9,
+      "cola_max_m": 175.80235159000478,
+      "cola_mediana_m": 109.06247364036281
+    }
+  ],
+  "generados": 2598,
+  "salidos": 2515,
+  "en_corredor_al_final": 83,
+  "en_espera_de_entrada_al_final": 0,
+  "vehiculos_medidos_no_completados": 83,
+  "flujo_entrada_veh_h": 2400.0,
+  "calentamiento_s": 300.0,
+  "tiempo_medicion_s": 3600.0,
+  "duracion_total_s": 3900.0,
+  "semilla": 42
+}

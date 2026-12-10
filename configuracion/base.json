@@ -14,12 +14,31 @@
   "demanda": {
     "flujo_veh_h": 2400.0,
     "factor_flujo": 1.0,
-    "composicion": {"auto": 0.41, "moto": 0.52, "buseta": 0.07}
+    "composicion": {
+      "auto": 0.41,
+      "moto": 0.52,
+      "buseta": 0.07
+    }
   },
   "categorias": {
-    "auto":   {"longitud_m": 4.5, "a_m_s2": 1.7, "b_m_s2": 3.4, "v_deseada_m_s": 8.33},
-    "moto":   {"longitud_m": 2.0, "a_m_s2": 2.5, "b_m_s2": 4.0, "v_deseada_m_s": 11.11},
-    "buseta": {"longitud_m": 8.0, "a_m_s2": 1.0, "b_m_s2": 3.0, "v_deseada_m_s": 6.94}
+    "auto": {
+      "longitud_m": 4.5,
+      "a_m_s2": 1.7,
+      "b_m_s2": 3.4,
+      "v_deseada_m_s": 8.33
+    },
+    "moto": {
+      "longitud_m": 2.0,
+      "a_m_s2": 2.5,
+      "b_m_s2": 4.0,
+      "v_deseada_m_s": 11.11
+    },
+    "buseta": {
+      "longitud_m": 8.0,
+      "a_m_s2": 1.0,
+      "b_m_s2": 3.0,
+      "v_deseada_m_s": 6.94
+    }
   },
   "gipps": {
     "tau_s": 0.6667,
@@ -34,5 +53,11 @@
     "calentamiento_s": 300.0,
     "semilla": 42,
     "intervalo_reporte_s": 900.0
-  }
+  },
+  "nodos": {},
+  "tramos": [],
+  "accesos_externos": {},
+  "salidas_externas": {},
+  "probabilidades_giro": {},
+  "semaforos": {}
 }
